@@ -60,7 +60,8 @@ nav:
       - Keysight IXIA-C One: manual/kinds/keysight_ixia-c-one.md
       - Ostinato: manual/kinds/ostinato.md
       - Spirent TestCenter: manual/kinds/spirent_stc.md
-      - RtBrick BNG Blaster: manual/kinds/rtbrick_bngblaster.md
+      - RtBrick:
+          - BNG Blaster: manual/kinds/rtbrick_bngblaster.md
       - Check Point Cloudguard: manual/kinds/checkpoint_cloudguard.md
       - Ciena SAOS 10: manual/kinds/ciena_saos.md
       - Fortinet Fortigate: manual/kinds/fortinet_fortigate.md
