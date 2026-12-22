@@ -1,0 +1,14 @@
+# topology documentation: https://containerlab.dev/lab-examples/crbfs01/
+name: crbfs01
+
+topology:
+  nodes:
+    rbfs1:
+      kind: rtbrick_crbfs
+      startup-config: rbfs1.partial.cfg
+    rbfs2:
+      kind: rtbrick_crbfs
+      startup-config: rbfs2.partial.cfg
+
+  links:
+    - endpoints: ["rbfs1:hostif-0/0/0", "rbfs2:hostif-0/0/0"]

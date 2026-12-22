@@ -61,6 +61,7 @@ nav:
       - Ostinato: manual/kinds/ostinato.md
       - Spirent TestCenter: manual/kinds/spirent_stc.md
       - RtBrick:
+          - cRBFS: manual/kinds/rtbrick_crbfs.md
           - BNG Blaster: manual/kinds/rtbrick_bngblaster.md
       - Check Point Cloudguard: manual/kinds/checkpoint_cloudguard.md
       - Ciena SAOS 10: manual/kinds/ciena_saos.md
@@ -199,6 +200,7 @@ nav:
       - v::n osvbng: lab-examples/osvbng01.md
       - RtBrick BNG Blaster PPPoE: lab-examples/bngblaster01.md
       - RtBrick BNG Blaster and FRR IS-IS: lab-examples/bngblaster02.md
+      - Two RtBrick cRBFS nodes: lab-examples/crbfs01.md
       - Templated labs:
           - Leaf-spine topology: lab-examples/templated01.md
           - 5-stage Clos topology: lab-examples/templated02.md
