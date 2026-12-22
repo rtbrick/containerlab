@@ -290,6 +290,8 @@
                         "veesix_osvbng",
                         "rtbrick_bngblaster",
                         "bngblaster",
+                        "rtbrick_crbfs",
+                        "crbfs",
                         "ostinato",
                         "plvision_sonic"
                     ]
@@ -4194,6 +4196,26 @@
                             ]
                         },
                         "bngblaster": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/node-config"
+                                },
+                                {
+                                    "$ref": "#/definitions/kind-specific-config-other"
+                                }
+                            ]
+                        },
+                        "rtbrick_crbfs": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/node-config"
+                                },
+                                {
+                                    "$ref": "#/definitions/kind-specific-config-other"
+                                }
+                            ]
+                        },
+                        "crbfs": {
                             "allOf": [
                                 {
                                     "$ref": "#/definitions/node-config"

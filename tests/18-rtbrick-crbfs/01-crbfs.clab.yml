@@ -1,0 +1,13 @@
+name: crbfs
+
+topology:
+  nodes:
+    # all defaults, with the topology's password
+    r1:
+      kind: rtbrick_crbfs
+      credentials:
+        password: Clab-Test-1
+    # the alias, with its own hostname
+    r2:
+      kind: crbfs
+      hostname: r2-custom

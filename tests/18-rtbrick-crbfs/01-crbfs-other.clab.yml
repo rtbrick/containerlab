@@ -1,0 +1,7 @@
+# A second lab with a node of the same name as in 01-crbfs.clab.yml.
+name: crbfs-other
+
+topology:
+  nodes:
+    r1:
+      kind: crbfs
