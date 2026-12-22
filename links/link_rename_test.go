@@ -104,3 +104,48 @@ func TestSetNameMACAndUpInterfaceMissingLink(t *testing.T) {
 		t.Fatalf("missing endpoint or link context in error: %v", err)
 	}
 }
+
+// An alias that sanitizes to the interface name itself, such as hostif-0/0/0
+// for hostif-0-0-0, needs no altname: the kernel would refuse the duplicate.
+func TestSetNameMACAndUpInterfaceAliasOfItsOwnName(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root to create network namespaces")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	origin, err := netns.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	defer func() { _ = netns.Set(origin) }()
+
+	target, err := netns.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	if err := netlink.LinkAdd(
+		&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "clab-test-a"}, PeerName: "clab-test-b"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	link, err := netlink.LinkByName("clab-test-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ep := NewEndpointVeth(NewEndpointGeneric(newFakeNode("node1"), "hostif-0-0-0", nil))
+	ep.SetIfaceAlias("hostif-0/0/0")
+	if err := SetNameMACAndUpInterface(context.Background(), link, ep)(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed, err := netlink.LinkByName("hostif-0-0-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Attrs().Alias != "hostif-0/0/0" {
+		t.Fatalf("alias %q, want hostif-0/0/0", renamed.Attrs().Alias)
+	}
+}
