@@ -40,6 +40,24 @@ Linked ports are up in RBFS
         Wait Until Keyword Succeeds    60s    3s    Ports Are Up    ${node}
     END
 
+Linked nodes ping each other over IPv4 and IPv6
+    # Documentation prefixes (RFC 5737, RFC 3849), set on top of the default config.
+    RBFS Configure    r1
+    ...    set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24
+    ...    set interface hostif-0/0/0 unit 0 ipv6-admin-status up
+    ...    set interface hostif-0/0/0 unit 0 address ipv6 2001:db8::1/64
+    RBFS Configure    r2
+    ...    set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.2/24
+    ...    set interface hostif-0/0/0 unit 0 ipv6-admin-status up
+    ...    set interface hostif-0/0/0 unit 0 address ipv6 2001:db8::2/64
+    # ARP and IPv6 duplicate address detection need a moment.
+    FOR    ${address}    IN    192.0.2.2    2001:db8::2
+        Wait Until Keyword Succeeds    30s    2s    Ping Succeeds    r1    ${address}
+    END
+    FOR    ${address}    IN    192.0.2.1    2001:db8::1
+        Wait Until Keyword Succeeds    30s    2s    Ping Succeeds    r2    ${address}
+    END
+
 Inspect shows the RBFS name of a port
     ${output} =    Clab Command    inspect interfaces -t ${topology} --format json
     Should Contain    ${output}    "alias": "hostif-0/0/0"
@@ -90,13 +108,22 @@ RBFS CLI
     RETURN    ${output}
 
 RBFS Configure
-    [Documentation]    Sets one line and commits it, in config mode from a file.
-    [Arguments]    ${node}    ${line}
+    [Documentation]    Sets the lines and commits them, in config mode from a file.
+    [Arguments]    ${node}    @{lines}
+    ${quoted} =    Set Variable    ${EMPTY}
+    FOR    ${line}    IN    @{lines}
+        ${quoted} =    Catenate    ${quoted}    "${line}"
+    END
     ${rc}    ${output} =    Run And Return Rc And Output
-    ...    ${runtime-cli} exec clab-${lab-name}-${node} sh -c 'printf "%s\\ncommit\\n" "${line}" > /tmp/clab-test.cfg && chmod 644 /tmp/clab-test.cfg'
+    ...    ${runtime-cli} exec clab-${lab-name}-${node} sh -c 'printf "%s\\n" ${quoted} commit > /tmp/clab-test.cfg && chmod 644 /tmp/clab-test.cfg'
     Should Be Equal As Integers    ${rc}    0
     ${output} =    RBFS CLI    ${node}    /tmp/clab-test.cfg    mode=-m cfg -F
     Should Not Contain    ${output}    error
+
+Ping Succeeds
+    [Arguments]    ${node}    ${address}
+    ${output} =    RBFS CLI    ${node}    ping ${address} count 3
+    Should Match Regexp    ${output}    \\b[1-9]\\d* received
 
 Ports Are Up
     [Arguments]    ${node}
