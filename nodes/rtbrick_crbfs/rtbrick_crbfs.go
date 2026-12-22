@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/log"
 
 	clabconstants "github.com/srl-labs/containerlab/constants"
+	clabexec "github.com/srl-labs/containerlab/exec"
 	clabnodes "github.com/srl-labs/containerlab/nodes"
 	clabtypes "github.com/srl-labs/containerlab/types"
 	clabutils "github.com/srl-labs/containerlab/utils"
@@ -152,6 +153,58 @@ func (n *crbfs) PreDeploy(ctx context.Context, params *clabnodes.PreDeployParams
 	}
 
 	return n.GenerateConfig(ctx, n.Cfg.ResStartupConfig, cfg)
+}
+
+// SaveConfig writes the node's running config, as set lines ending in a
+// commit, to its startup config in the lab directory. The next deploy boots
+// from it, until a deploy with reconfigure or enforce writes the topology's
+// config again. The file is kept when the CLI fails or shows no config.
+func (n *crbfs) SaveConfig(ctx context.Context) (*clabnodes.SaveConfigResult, error) {
+	home := "/home/" + cliUser
+	cmd := clabexec.NewExecCmdFromSlice([]string{
+		"runuser", "-u", cliUser, "--",
+		"env", "-C", home, "HOME=" + home, "USER=" + cliUser,
+		// The CLI needs a session ID, which an SSH login sets.
+		"SSH_SESSION_ID=containerlab-save",
+		"cli", "-n", "-1", "show", "config", "set",
+	})
+
+	res, err := n.RunExec(ctx, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("%s: saving the config: %w", n.Cfg.ShortName, err)
+	}
+
+	if rc := res.GetReturnCode(); rc != 0 {
+		return nil, fmt.Errorf("%s: saving the config: the CLI failed with exit code %d: %s",
+			n.Cfg.ShortName, rc, strings.TrimSpace(res.GetStdErrString()))
+	}
+
+	var cfg strings.Builder
+
+	for line := range strings.Lines(res.GetStdOutString()) {
+		line = strings.TrimRight(line, " \r\n")
+		if strings.HasPrefix(line, "set ") || line == "set" {
+			cfg.WriteString(line + "\n")
+		}
+	}
+
+	if cfg.Len() == 0 {
+		return nil, fmt.Errorf("%s: saving the config: the CLI showed no configuration: %s",
+			n.Cfg.ShortName, strings.TrimSpace(res.GetStdOutString()))
+	}
+
+	cfg.WriteString("commit\n")
+
+	err = os.WriteFile(n.Cfg.ResStartupConfig, []byte(cfg.String()),
+		clabconstants.PermissionsFileDefault)
+	if err != nil {
+		return nil, fmt.Errorf("%s: saving the config: %w", n.Cfg.ShortName, err)
+	}
+
+	log.FromContext(ctx).Info("Saved the running config", "node", n.Cfg.ShortName,
+		"path", n.Cfg.ResStartupConfig)
+
+	return &clabnodes.SaveConfigResult{ConfigPath: n.Cfg.ResStartupConfig}, nil
 }
 
 // startupConfig is the default config, the default config with the user's

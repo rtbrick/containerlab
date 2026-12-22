@@ -1,0 +1,12 @@
+name: crbfs-save
+
+topology:
+  nodes:
+    r1:
+      kind: crbfs
+      startup-config: 04-r1.partial.cfg
+    r2:
+      kind: crbfs
+
+  links:
+    - endpoints: ["r1:hostif-0/0/0", "r2:hostif-0/0/0"]

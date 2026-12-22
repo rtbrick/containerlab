@@ -13,8 +13,11 @@ import (
 
 	"github.com/charmbracelet/log"
 	"github.com/google/go-cmp/cmp"
+	"go.uber.org/mock/gomock"
 
+	clabexec "github.com/srl-labs/containerlab/exec"
 	clablinks "github.com/srl-labs/containerlab/links"
+	clabmocksmockruntime "github.com/srl-labs/containerlab/mocks/mockruntime"
 	clabnodes "github.com/srl-labs/containerlab/nodes"
 	clabtypes "github.com/srl-labs/containerlab/types"
 )
@@ -457,6 +460,105 @@ func TestUserStartupConfig(t *testing.T) {
 			}
 			if d := cmp.Diff(tt.want, string(got)); d != "" {
 				t.Errorf("startup config (-want +got):\n%s", d)
+			}
+		})
+	}
+}
+
+func TestSaveConfig(t *testing.T) {
+	running := "## Last commit : 2026-12-22T14:15:54+0000 by supervisor\r\n" +
+		"set system \r\n" +
+		"set system load-last-config true\r\n" +
+		"set interface hostif-0/0/0 description saved\r\n"
+	old := "set system host element-name old\ncommit\n"
+
+	tests := map[string]struct {
+		stdout  string
+		rc      int
+		want    string
+		wantErr string
+	}{
+		"running config is saved as set lines and a commit": {
+			stdout: running,
+			want: "set system\n" +
+				"set system load-last-config true\n" +
+				"set interface hostif-0/0/0 description saved\n" +
+				"commit\n",
+		},
+		"a failing CLI keeps the saved file": {
+			stdout:  running,
+			rc:      1,
+			want:    old,
+			wantErr: "exit code 1",
+		},
+		"no set lines keeps the saved file": {
+			stdout:  "cli: not ready\n",
+			want:    old,
+			wantErr: "no configuration",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			fakeHost(t, false)
+
+			cfg := node("clab-lab-r1")
+			cfg.LabDir = t.TempDir()
+
+			n := new(crbfs)
+			if err := n.Init(cfg); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(n.Cfg.ResStartupConfig, []byte(old), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			rt := clabmocksmockruntime.NewMockContainerRuntime(gomock.NewController(t))
+			n.WithRuntime(rt)
+			rt.EXPECT().Exec(gomock.Any(), "clab-lab-r1", gomock.Any()).DoAndReturn(
+				func(_ context.Context, _ string, cmd *clabexec.ExecCmd) (*clabexec.ExecResult, error) {
+					want := []string{
+						"runuser", "-u", "supervisor", "--",
+						"env", "-C", "/home/supervisor",
+						"HOME=/home/supervisor", "USER=supervisor",
+						"SSH_SESSION_ID=containerlab-save",
+						"cli", "-n", "-1", "show", "config", "set",
+					}
+					if diff := cmp.Diff(want, cmd.GetCmd()); diff != "" {
+						t.Errorf("command (-want +got):\n%s", diff)
+					}
+
+					res := clabexec.NewExecResult(cmd)
+					res.SetStdOut([]byte(tc.stdout))
+					res.SetReturnCode(tc.rc)
+
+					return res, nil
+				})
+
+			result, err := n.SaveConfig(context.Background())
+
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("error = %v, want it to contain %q", err, tc.wantErr)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if result == nil || result.ConfigPath != n.Cfg.ResStartupConfig {
+					t.Errorf("result = %+v, want the path %s", result, n.Cfg.ResStartupConfig)
+				}
+			}
+
+			got, err := os.ReadFile(n.Cfg.ResStartupConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if diff := cmp.Diff(tc.want, string(got)); diff != "" {
+				t.Errorf("saved file (-want +got):\n%s", diff)
 			}
 		})
 	}
