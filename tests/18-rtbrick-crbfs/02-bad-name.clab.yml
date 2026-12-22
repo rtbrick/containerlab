@@ -1,0 +1,12 @@
+# An interface name that is not a cRBFS data port fails the deploy.
+name: crbfs-bad-name
+
+topology:
+  nodes:
+    r1:
+      kind: crbfs
+    r2:
+      kind: crbfs
+
+  links:
+    - endpoints: ["r1:eth1", "r2:hostif-0/0/0"]

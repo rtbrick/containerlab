@@ -7,10 +7,18 @@
 package rtbrick_crbfs
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/log"
 
+	clabconstants "github.com/srl-labs/containerlab/constants"
 	clabnodes "github.com/srl-labs/containerlab/nodes"
 	clabtypes "github.com/srl-labs/containerlab/types"
 	clabutils "github.com/srl-labs/containerlab/utils"
@@ -34,8 +42,16 @@ const (
 	// authDir holds the API signing key and system token in the container.
 	authDir = "/var/rtbrick/auth"
 
+	// startupConfig is the file the image applies on first boot, as RBFS CLI
+	// set lines ending with commit; configFile its copy in the lab directory.
+	startupConfig = "/var/config/startup.cfg"
+	configFile    = "startup.cfg"
+
 	// maxHostnameLen is the Linux hostname limit (HOST_NAME_MAX).
 	maxHostnameLen = 64
+
+	generateable     = true
+	generateIfFormat = "hostif-0-0-%d"
 )
 
 var (
@@ -50,11 +66,17 @@ var (
 	// host has them, for example for ctrld. Bound into every node, all nodes
 	// and ctrld share one key; without it, each node generates its own.
 	hostAuthDir = authDir
+
+	// rbfsIfaceRe matches a data port as RBFS names it, an alias of the
+	// Linux interface; linuxIfaceRe the Linux interface.
+	rbfsIfaceRe  = regexp.MustCompile(`^hostif-\d+/\d+/\d+$`)
+	linuxIfaceRe = regexp.MustCompile(`^hostif-\d+-\d+-\d+$`)
 )
 
 // Register registers the node in the NodeRegistry.
 func Register(r *clabnodes.NodeRegistry) {
-	nrea := clabnodes.NewNodeRegistryEntryAttributes(defaultCredentials, nil, nil)
+	generateNodeAttributes := clabnodes.NewGenerateNodeAttributes(generateable, generateIfFormat)
+	nrea := clabnodes.NewNodeRegistryEntryAttributes(defaultCredentials, generateNodeAttributes, nil)
 
 	r.Register(kindNames, func() clabnodes.Node {
 		return new(crbfs)
@@ -68,6 +90,10 @@ type crbfs struct {
 func (n *crbfs) Init(cfg *clabtypes.NodeConfig, opts ...clabnodes.NodeOption) error {
 	n.DefaultNode = *clabnodes.NewDefaultNode(n)
 	n.Cfg = cfg
+	n.InterfaceRegexp = rbfsIfaceRe
+
+	n.Cfg.ResStartupConfig = path.Join(n.Cfg.LabDir, configFile)
+	n.Cfg.Binds = append(n.Cfg.Binds, n.Cfg.ResStartupConfig+":"+startupConfig+":ro")
 
 	if n.Cfg.Image == "" {
 		n.Cfg.Image = DefaultImage
@@ -106,6 +132,83 @@ func (n *crbfs) Init(cfg *clabtypes.NodeConfig, opts ...clabnodes.NodeOption) er
 	}
 
 	return nil
+}
+
+// PreDeploy writes the node's startup config to its lab directory.
+func (n *crbfs) PreDeploy(ctx context.Context, params *clabnodes.PreDeployParams) error {
+	if err := n.DefaultNode.PreDeploy(ctx, params); err != nil {
+		return err
+	}
+
+	clabutils.CreateDirectory(n.Cfg.LabDir, clabconstants.PermissionsOpen)
+
+	return n.GenerateConfig(ctx, n.Cfg.ResStartupConfig, n.defaultConfig())
+}
+
+// defaultConfig makes the node's linked ports usable: each gets its Linux
+// interface as host-if. It keeps CLI changes across container restarts, names
+// the element after the container, as ctrld tells nodes apart by it, and
+// enables the web GUI.
+func (n *crbfs) defaultConfig() string {
+	var b strings.Builder
+
+	b.WriteString("set system load-last-config true\n")
+	fmt.Fprintf(&b, "set system host element-name %s\n", n.Cfg.LongName)
+	b.WriteString("set system web-gui admin-state enable\n")
+
+	ports := make([]string, 0, len(n.Endpoints))
+	for _, e := range n.Endpoints {
+		ports = append(ports, e.GetIfaceName())
+	}
+	slices.SortFunc(ports, comparePorts)
+
+	for _, linux := range ports {
+		rbfs := rbfsName(linux)
+		fmt.Fprintf(&b, "set interface %s\n", rbfs)
+		fmt.Fprintf(&b, "set interface %s host-if %s\n", rbfs, linux)
+	}
+	b.WriteString("commit\n")
+
+	return b.String()
+}
+
+// rbfsName turns a Linux data port, hostif-X-Y-Z, into its RBFS name.
+func rbfsName(linux string) string {
+	return "hostif-" + strings.ReplaceAll(strings.TrimPrefix(linux, "hostif-"), "-", "/")
+}
+
+// comparePorts orders Linux data ports by their numbers.
+func comparePorts(a, b string) int {
+	pa := strings.Split(strings.TrimPrefix(a, "hostif-"), "-")
+	pb := strings.Split(strings.TrimPrefix(b, "hostif-"), "-")
+	for i := range min(len(pa), len(pb)) {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x - y
+		}
+	}
+
+	return len(pa) - len(pb)
+}
+
+// GetMappedInterfaceName maps a data port as RBFS names it, hostif-X/Y/Z, to
+// its Linux interface, hostif-X-Y-Z.
+func (*crbfs) GetMappedInterfaceName(ifName string) (string, error) {
+	return strings.ReplaceAll(ifName, "/", "-"), nil
+}
+
+// CheckInterfaceName allows only data ports, in either form; the topology's
+// RBFS names are mapped by now.
+func (n *crbfs) CheckInterfaceName() error {
+	for _, e := range n.Endpoints {
+		if !linuxIfaceRe.MatchString(e.GetIfaceName()) {
+			return fmt.Errorf("%s: interface name %q is not a cRBFS data port, "+
+				"expected hostif-X/Y/Z or hostif-X-Y-Z", n.Cfg.ShortName, e.GetIfaceName())
+		}
+	}
+
+	return n.CheckInterfaceOverlap()
 }
 
 // setHostname defaults the hostname to the container name, which tells nodes of
