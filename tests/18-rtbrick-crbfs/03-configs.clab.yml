@@ -1,0 +1,22 @@
+name: crbfs-configs
+
+topology:
+  nodes:
+    # partial configs on top of the default: addresses, a templated description
+    r1:
+      kind: crbfs
+      startup-config: 03-r1.partial.cfg
+    r2:
+      kind: crbfs
+      startup-config: 03-r2.partial.cfg
+    # a full config replaces the default
+    r3:
+      kind: crbfs
+      startup-config: 03-r3.cfg
+    # a broken partial config commits nothing
+    r4:
+      kind: crbfs
+      startup-config: 03-r4.partial.cfg
+
+  links:
+    - endpoints: ["r1:hostif-0/0/0", "r2:hostif-0/0/0"]

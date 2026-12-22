@@ -143,6 +143,26 @@ func TestInit(t *testing.T) {
 			},
 			warning: "hostname r1",
 		},
+		"suppressed startup config is not bound": {
+			cfg: func(string) *clabtypes.NodeConfig {
+				c := node("clab-lab-r1")
+				c.SuppressStartupConfig = true
+
+				return c
+			},
+			want: func(string) *clabtypes.NodeConfig {
+				c := node("clab-lab-r1")
+				c.SuppressStartupConfig = true
+				c.Hostname = "clab-lab-r1"
+				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.Image = DefaultImage
+				c.CgroupnsMode = "private"
+				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
+				c.Env = map[string]string{"HOST_OS_HOSTNAME": "labhost", "RBFS_PASSWORD": "secret"}
+
+				return c
+			},
+		},
 		"username other than supervisor warns": {
 			cfg: func(string) *clabtypes.NodeConfig {
 				c := node("clab-lab-r1")
@@ -344,6 +364,94 @@ func TestDefaultStartupConfig(t *testing.T) {
 
 				return
 			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := cmp.Diff(tt.want, string(got)); d != "" {
+				t.Errorf("startup config (-want +got):\n%s", d)
+			}
+		})
+	}
+}
+
+func TestUserStartupConfig(t *testing.T) {
+	defaults := "set system load-last-config true\n" +
+		"set system host element-name clab-lab-r1\n" +
+		"set system web-gui admin-state enable\n" +
+		"set interface hostif-0/0/0\n" +
+		"set interface hostif-0/0/0 host-if hostif-0-0-0\n"
+	address := "set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24"
+
+	tests := map[string]struct {
+		file     string
+		content  string
+		existing string
+		enforce  bool
+		want     string
+	}{
+		"partial config is added before the final commit": {
+			file:    "r1.partial.cfg",
+			content: address,
+			want:    defaults + address + "\ncommit\n",
+		},
+		"commit lines of a partial config are dropped": {
+			file:    "r1.partial.cfg",
+			content: address + "\n  commit  \ncommit\n",
+			want:    defaults + address + "\ncommit\n",
+		},
+		"full config replaces the default": {
+			file:    "r1.cfg",
+			content: "set system host element-name mine\ncommit\n",
+			want:    "set system host element-name mine\ncommit\n",
+		},
+		"templates and topology variables are rendered": {
+			file:    "r1.partial.cfg",
+			content: "set interface hostif-0/0/0 description {{ .ShortName }}\n",
+			want:    defaults + "set interface hostif-0/0/0 description r1\ncommit\n",
+		},
+		"existing config in the lab directory is kept": {
+			file:     "r1.cfg",
+			content:  "set system host element-name new\ncommit\n",
+			existing: "set system host element-name saved\ncommit\n",
+			want:     "set system host element-name saved\ncommit\n",
+		},
+		"enforce replaces an existing config": {
+			file:     "r1.cfg",
+			content:  "set system host element-name new\ncommit\n",
+			existing: "set system host element-name saved\ncommit\n",
+			enforce:  true,
+			want:     "set system host element-name new\ncommit\n",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			n, err := linked(t, "hostif-0/0/0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			n.Cfg.LabDir = dir + "/r1"
+			n.Cfg.ResStartupConfig = n.Cfg.LabDir + "/startup.cfg"
+			n.Cfg.StartupConfig = dir + "/" + tt.file
+			n.Cfg.EnforceStartupConfig = tt.enforce
+			if err := os.WriteFile(n.Cfg.StartupConfig, []byte(tt.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tt.existing != "" {
+				if err := os.MkdirAll(n.Cfg.LabDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(n.Cfg.ResStartupConfig, []byte(tt.existing), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := n.PreDeploy(context.Background(), &clabnodes.PreDeployParams{}); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := os.ReadFile(n.Cfg.ResStartupConfig)
 			if err != nil {
 				t.Fatal(err)
 			}

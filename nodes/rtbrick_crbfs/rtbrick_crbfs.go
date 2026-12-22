@@ -93,7 +93,11 @@ func (n *crbfs) Init(cfg *clabtypes.NodeConfig, opts ...clabnodes.NodeOption) er
 	n.InterfaceRegexp = rbfsIfaceRe
 
 	n.Cfg.ResStartupConfig = path.Join(n.Cfg.LabDir, configFile)
-	n.Cfg.Binds = append(n.Cfg.Binds, n.Cfg.ResStartupConfig+":"+startupConfig+":ro")
+	// A suppressed config is not written; binding the missing file would
+	// make the runtime create a directory in its place.
+	if !n.Cfg.SuppressStartupConfig {
+		n.Cfg.Binds = append(n.Cfg.Binds, n.Cfg.ResStartupConfig+":"+startupConfig+":ro")
+	}
 
 	if n.Cfg.Image == "" {
 		n.Cfg.Image = DefaultImage
@@ -142,13 +146,51 @@ func (n *crbfs) PreDeploy(ctx context.Context, params *clabnodes.PreDeployParams
 
 	clabutils.CreateDirectory(n.Cfg.LabDir, clabconstants.PermissionsOpen)
 
-	return n.GenerateConfig(ctx, n.Cfg.ResStartupConfig, n.defaultConfig())
+	cfg, err := n.startupConfig()
+	if err != nil {
+		return err
+	}
+
+	return n.GenerateConfig(ctx, n.Cfg.ResStartupConfig, cfg)
+}
+
+// startupConfig is the default config, the default config with the user's
+// partial config before its final commit, or the user's full config. The
+// image commits once, at the end, so commit lines of a partial are dropped.
+func (n *crbfs) startupConfig() (string, error) {
+	defaults := n.defaultConfig()
+	if n.Cfg.StartupConfig == "" {
+		return defaults + "commit\n", nil
+	}
+
+	user, err := os.ReadFile(n.Cfg.StartupConfig)
+	if err != nil {
+		return "", err
+	}
+	if !clabutils.IsPartialConfigFile(n.Cfg.StartupConfig) {
+		return string(user), nil
+	}
+
+	var b strings.Builder
+	b.WriteString(defaults)
+	for line := range strings.Lines(string(user)) {
+		if strings.TrimSpace(line) == "commit" {
+			continue
+		}
+		b.WriteString(line)
+		if !strings.HasSuffix(line, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString("commit\n")
+
+	return b.String(), nil
 }
 
 // defaultConfig makes the node's linked ports usable: each gets its Linux
 // interface as host-if. It keeps CLI changes across container restarts, names
 // the element after the container, as ctrld tells nodes apart by it, and
-// enables the web GUI.
+// enables the web GUI. It ends without commit.
 func (n *crbfs) defaultConfig() string {
 	var b strings.Builder
 
@@ -167,7 +209,6 @@ func (n *crbfs) defaultConfig() string {
 		fmt.Fprintf(&b, "set interface %s\n", rbfs)
 		fmt.Fprintf(&b, "set interface %s host-if %s\n", rbfs, linux)
 	}
-	b.WriteString("commit\n")
 
 	return b.String()
 }
