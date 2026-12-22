@@ -64,8 +64,10 @@ func node(longName string) *clabtypes.NodeConfig {
 	}
 }
 
-// configBind binds the node's startup config of node() into the container.
-const configBind = "/lab/r1/startup.cfg:/var/config/startup.cfg:ro"
+// configBind binds the config directory of node() into the container. A
+// directory, not the file: editors replace a file, and a file bind would keep
+// showing the old one.
+const configBind = "/lab/r1/config:/var/config/clab:ro"
 
 func TestInit(t *testing.T) {
 	longName := "clab-" + strings.Repeat("x", 60) + "-r1"
@@ -81,7 +83,7 @@ func TestInit(t *testing.T) {
 			want: func(string) *clabtypes.NodeConfig {
 				c := node("clab-lab-r1")
 				c.Hostname = "clab-lab-r1"
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
 				c.Image = DefaultImage
 				c.CgroupnsMode = "private"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
@@ -107,7 +109,7 @@ func TestInit(t *testing.T) {
 			want: func(string) *clabtypes.NodeConfig {
 				c := node("clab-lab-r1")
 				c.Hostname = "r1"
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
 				c.Image = "crbfs:test"
 				c.CgroupnsMode = "host"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": "size=64m"}
@@ -123,7 +125,7 @@ func TestInit(t *testing.T) {
 			want: func(auth string) *clabtypes.NodeConfig {
 				c := node("clab-lab-r1")
 				c.Hostname = "clab-lab-r1"
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
 				c.Image = DefaultImage
 				c.CgroupnsMode = "private"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
@@ -137,7 +139,7 @@ func TestInit(t *testing.T) {
 			cfg: func(string) *clabtypes.NodeConfig { return node(longName) },
 			want: func(string) *clabtypes.NodeConfig {
 				c := node(longName)
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
 				c.Image = DefaultImage
 				c.CgroupnsMode = "private"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
@@ -148,7 +150,7 @@ func TestInit(t *testing.T) {
 			},
 			warning: "hostname r1",
 		},
-		"suppressed startup config is not bound": {
+		"suppressed startup config: the empty directory is bound": {
 			cfg: func(string) *clabtypes.NodeConfig {
 				c := node("clab-lab-r1")
 				c.SuppressStartupConfig = true
@@ -159,7 +161,8 @@ func TestInit(t *testing.T) {
 				c := node("clab-lab-r1")
 				c.SuppressStartupConfig = true
 				c.Hostname = "clab-lab-r1"
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
+				c.Binds = []string{configBind}
 				c.Image = DefaultImage
 				c.CgroupnsMode = "private"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
@@ -179,7 +182,7 @@ func TestInit(t *testing.T) {
 				c := node("clab-lab-r1")
 				c.Credentials.Username = "admin"
 				c.Hostname = "clab-lab-r1"
-				c.ResStartupConfig = "/lab/r1/startup.cfg"
+				c.ResStartupConfig = "/lab/r1/config/startup.cfg"
 				c.Image = DefaultImage
 				c.CgroupnsMode = "private"
 				c.Tmpfs = map[string]string{"/run": "", "/run/lock": "", "/tmp": ""}
@@ -354,7 +357,7 @@ func TestDefaultStartupConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			n.Cfg.LabDir = t.TempDir() + "/r1"
-			n.Cfg.ResStartupConfig = n.Cfg.LabDir + "/startup.cfg"
+			n.Cfg.ResStartupConfig = n.Cfg.LabDir + "/config/startup.cfg"
 			n.Cfg.SuppressStartupConfig = tt.suppress
 
 			if err := n.PreDeploy(context.Background(), &clabnodes.PreDeployParams{}); err != nil {
@@ -399,10 +402,11 @@ func TestUserStartupConfig(t *testing.T) {
 			content: address,
 			want:    defaults + address + "\ncommit\n",
 		},
-		"commit lines of a partial config are dropped": {
+		"a partial config is copied as is, commit lines too": {
+			// The image drops commit lines and commits once, at the end.
 			file:    "r1.partial.cfg",
-			content: address + "\n  commit  \ncommit\n",
-			want:    defaults + address + "\ncommit\n",
+			content: address + "\ncommit\n",
+			want:    defaults + address + "\ncommit\ncommit\n",
 		},
 		"full config replaces the default": {
 			file:    "r1.cfg",
@@ -437,7 +441,7 @@ func TestUserStartupConfig(t *testing.T) {
 			}
 			dir := t.TempDir()
 			n.Cfg.LabDir = dir + "/r1"
-			n.Cfg.ResStartupConfig = n.Cfg.LabDir + "/startup.cfg"
+			n.Cfg.ResStartupConfig = n.Cfg.LabDir + "/config/startup.cfg"
 			n.Cfg.StartupConfig = dir + "/" + tt.file
 			n.Cfg.EnforceStartupConfig = tt.enforce
 			if err := os.WriteFile(n.Cfg.StartupConfig, []byte(tt.content), 0o644); err != nil {
@@ -447,6 +451,10 @@ func TestUserStartupConfig(t *testing.T) {
 				if err := os.MkdirAll(n.Cfg.LabDir, 0o755); err != nil {
 					t.Fatal(err)
 				}
+				if err := os.MkdirAll(n.Cfg.LabDir+"/config", 0o755); err != nil {
+					t.Fatal(err)
+				}
+
 				if err := os.WriteFile(n.Cfg.ResStartupConfig, []byte(tt.existing), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -509,6 +517,10 @@ func TestSaveConfig(t *testing.T) {
 
 			n := new(crbfs)
 			if err := n.Init(cfg); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.MkdirAll(cfg.LabDir+"/config", 0o755); err != nil {
 				t.Fatal(err)
 			}
 

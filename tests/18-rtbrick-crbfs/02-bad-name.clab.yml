@@ -2,6 +2,11 @@
 name: crbfs-bad-name
 
 topology:
+  kinds:
+    crbfs:
+      # The kind needs an image of rtbrick-container DO-3313 or later
+      # (startup config in /var/config/clab/, reload, error check).
+      image: ${CRBFS_IMAGE:=dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development}
   nodes:
     r1:
       kind: crbfs

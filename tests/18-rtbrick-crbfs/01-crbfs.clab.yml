@@ -1,6 +1,14 @@
 name: crbfs
 
 topology:
+  kinds:
+    crbfs:
+      # The kind needs an image of rtbrick-container DO-3313 or later
+      # (startup config in /var/config/clab/, reload, error check).
+      image: ${CRBFS_IMAGE:=dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development}
+    # Kind defaults are looked up by the exact kind name, not through the alias.
+    rtbrick_crbfs:
+      image: ${CRBFS_IMAGE:=dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development}
   nodes:
     # all defaults, with the topology's password
     r1:

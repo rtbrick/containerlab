@@ -27,12 +27,12 @@ Nodes report healthy
 Save writes the running config to the lab directory
     RBFS Configure    r1    set interface hostif-0/0/0 description changed-by-hand
     Clab Command    save -t ${topology} --copy ${copy-dir}
-    ${file} =    Get File    ${lab-dir}/r1/startup.cfg
+    ${file} =    Get File    ${lab-dir}/r1/config/startup.cfg
     Should Contain    ${file}    set interface hostif-0/0/0 description changed-by-hand
     Should Not Contain    ${file}    from-topology
     Should Contain    ${file}    set interface hostif-0/0/0 host-if hostif-0-0-0
     Should End With    ${file}    \ncommit\n
-    ${file} =    Get File    ${lab-dir}/r2/startup.cfg
+    ${file} =    Get File    ${lab-dir}/r2/config/startup.cfg
     Should Contain    ${file}    set system host element-name clab-${lab-name}-r2
 
 Save copies the configs to the given directory

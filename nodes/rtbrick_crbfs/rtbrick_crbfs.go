@@ -44,9 +44,13 @@ const (
 	// authDir holds the API signing key and system token in the container.
 	authDir = "/var/rtbrick/auth"
 
-	// startupConfig is the file the image applies on first boot, as RBFS CLI
-	// set lines ending with commit; configFile its copy in the lab directory.
-	startupConfig = "/var/config/startup.cfg"
+	// The image applies <configDir>/startup.cfg, RBFS CLI set lines ending
+	// with commit, on first boot and with --reload. The lab directory's
+	// config directory is bound there: a directory, as editors replace a
+	// file, and a file bind would keep showing the old one. Not /var/config
+	// itself: RBFS keeps its own data there.
+	configDir     = "/var/config/clab"
+	configDirName = "config"
 	configFile    = "startup.cfg"
 
 	// maxHostnameLen is the Linux hostname limit (HOST_NAME_MAX).
@@ -94,12 +98,8 @@ func (n *crbfs) Init(cfg *clabtypes.NodeConfig, opts ...clabnodes.NodeOption) er
 	n.Cfg = cfg
 	n.InterfaceRegexp = rbfsIfaceRe
 
-	n.Cfg.ResStartupConfig = path.Join(n.Cfg.LabDir, configFile)
-	// A suppressed config is not written; binding the missing file would
-	// make the runtime create a directory in its place.
-	if !n.Cfg.SuppressStartupConfig {
-		n.Cfg.Binds = append(n.Cfg.Binds, n.Cfg.ResStartupConfig+":"+startupConfig+":ro")
-	}
+	n.Cfg.ResStartupConfig = path.Join(n.Cfg.LabDir, configDirName, configFile)
+	n.Cfg.Binds = append(n.Cfg.Binds, path.Dir(n.Cfg.ResStartupConfig)+":"+configDir+":ro")
 
 	if n.Cfg.Image == "" {
 		n.Cfg.Image = DefaultImage
@@ -148,7 +148,7 @@ func (n *crbfs) PreDeploy(ctx context.Context, params *clabnodes.PreDeployParams
 
 	modulesChecked.Do(checkModules)
 
-	clabutils.CreateDirectory(n.Cfg.LabDir, clabconstants.PermissionsOpen)
+	clabutils.CreateDirectory(path.Dir(n.Cfg.ResStartupConfig), clabconstants.PermissionsOpen)
 
 	cfg, err := n.startupConfig()
 	if err != nil {
@@ -212,7 +212,8 @@ func (n *crbfs) SaveConfig(ctx context.Context) (*clabnodes.SaveConfigResult, er
 
 // startupConfig is the default config, the default config with the user's
 // partial config before its final commit, or the user's full config. The
-// image commits once, at the end, so commit lines of a partial are dropped.
+// partial is copied as is: the image drops commit lines and commits once, at
+// the end.
 func (n *crbfs) startupConfig() (string, error) {
 	defaults := n.defaultConfig()
 	if n.Cfg.StartupConfig == "" {
@@ -227,20 +228,13 @@ func (n *crbfs) startupConfig() (string, error) {
 		return string(user), nil
 	}
 
-	var b strings.Builder
-	b.WriteString(defaults)
-	for line := range strings.Lines(string(user)) {
-		if strings.TrimSpace(line) == "commit" {
-			continue
-		}
-		b.WriteString(line)
-		if !strings.HasSuffix(line, "\n") {
-			b.WriteString("\n")
-		}
+	partial := string(user)
+	// Without it, the last line would run into the commit.
+	if partial != "" && !strings.HasSuffix(partial, "\n") {
+		partial += "\n"
 	}
-	b.WriteString("commit\n")
 
-	return b.String(), nil
+	return defaults + partial + "commit\n", nil
 }
 
 // defaultConfig makes the node's linked ports usable: each gets its Linux

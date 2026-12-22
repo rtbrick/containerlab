@@ -30,9 +30,10 @@ Partial config is added to the default config
     Should Contain    ${config}    set system load-last-config true
     Should Contain    ${config}    set interface hostif-0/0/0 host-if hostif-0-0-0
     Should Contain    ${config}    set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24
-    # A partial's own commit line is dropped: the image commits once, at the end.
-    ${file} =    Get File    ${lab-dir}/r2/startup.cfg
-    Should Contain X Times    ${file}    commit    1
+    # A partial is copied as is, its own commit line too (r2's has one); the
+    # image drops commit lines and commits once, at the end.
+    ${file} =    Get File    ${lab-dir}/r2/config/startup.cfg
+    Should Match Regexp    ${file}    address ipv6 2001:db8::2/64\\ncommit\\ncommit\\n$
 
 Templates in a startup config are rendered
     ${config} =    RBFS CLI    r1    show config set

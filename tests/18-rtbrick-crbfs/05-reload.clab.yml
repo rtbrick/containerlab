@@ -1,0 +1,18 @@
+name: crbfs-reload
+
+topology:
+  kinds:
+    crbfs:
+      # The kind needs an image of rtbrick-container DO-3313 or later
+      # (startup config in /var/config/clab/, reload, error check).
+      image: ${CRBFS_IMAGE:=dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development}
+  nodes:
+    r1:
+      kind: crbfs
+      startup-config: 05-r1.partial.cfg
+    r2:
+      kind: crbfs
+      startup-config: 05-r2.partial.cfg
+
+  links:
+    - endpoints: ["r1:hostif-0/0/0", "r2:hostif-0/0/0"]
