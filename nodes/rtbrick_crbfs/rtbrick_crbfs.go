@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/log"
 
@@ -144,6 +145,8 @@ func (n *crbfs) PreDeploy(ctx context.Context, params *clabnodes.PreDeployParams
 	if err := n.DefaultNode.PreDeploy(ctx, params); err != nil {
 		return err
 	}
+
+	modulesChecked.Do(checkModules)
 
 	clabutils.CreateDirectory(n.Cfg.LabDir, clabconstants.PermissionsOpen)
 
@@ -332,5 +335,43 @@ func isDir(p string) bool {
 func setDefault(m map[string]string, key, value string) {
 	if _, ok := m[key]; !ok {
 		m[key] = value
+	}
+}
+
+// mplsModules are the kernel modules RBFS needs for MPLS and L3VPN traffic.
+var mplsModules = []string{"mpls_router", "mpls_iptunnel", "mpls_gso", "vrf"}
+
+var (
+	// moduleLoaded reports whether a kernel module is loaded or built in.
+	moduleLoaded = clabutils.IsKernelModuleLoaded
+	// modulesChecked makes the check run once per deploy, not once per node.
+	modulesChecked sync.Once
+)
+
+// checkModules warns when a kernel module RBFS needs is missing. It does not
+// load them: no kind changes the host's kernel. Without them RBFS still
+// boots, so the deploy goes on.
+func checkModules() {
+	var missing []string
+
+	for _, m := range mplsModules {
+		ok, err := moduleLoaded(m)
+		if err != nil {
+			// The same for every module, e.g. /proc/modules unreadable.
+			log.Warnf("cRBFS: could not check the kernel modules %s: %v",
+				strings.Join(mplsModules, ", "), err)
+
+			return
+		}
+
+		if !ok {
+			missing = append(missing, m)
+		}
+	}
+
+	if len(missing) > 0 {
+		log.Warnf("cRBFS: kernel modules %s are not loaded, MPLS and L3VPN traffic will not work; "+
+			"load them with: sudo modprobe -a %s",
+			strings.Join(missing, ", "), strings.Join(missing, " "))
 	}
 }

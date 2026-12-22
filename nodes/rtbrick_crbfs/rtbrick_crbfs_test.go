@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/charmbracelet/log"
@@ -559,6 +561,80 @@ func TestSaveConfig(t *testing.T) {
 
 			if diff := cmp.Diff(tc.want, string(got)); diff != "" {
 				t.Errorf("saved file (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestKernelModules(t *testing.T) {
+	all := []string{"mpls_router", "mpls_iptunnel", "mpls_gso", "vrf"}
+
+	tests := map[string]struct {
+		missing  []string
+		checkErr error
+		want     []string // in the warning; none when empty
+	}{
+		"all loaded: no warning": {},
+		"missing modules are named with the command": {
+			missing: []string{"mpls_gso", "vrf"},
+			want: []string{
+				"mpls_gso, vrf", "MPLS and L3VPN traffic will not work",
+				"sudo modprobe -a mpls_gso vrf",
+			},
+		},
+		"a failing check warns": {
+			checkErr: os.ErrPermission,
+			want:     []string{"could not check", "permission denied"},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var checked []string
+
+			old := moduleLoaded
+			t.Cleanup(func() { moduleLoaded, modulesChecked = old, sync.Once{} })
+
+			modulesChecked = sync.Once{}
+			moduleLoaded = func(m string) (bool, error) {
+				checked = append(checked, m)
+
+				return !slices.Contains(tc.missing, m), tc.checkErr
+			}
+
+			out := captureLog(t)
+
+			for range 2 { // a second node does not warn again
+				fakeHost(t, false)
+
+				cfg := node("clab-lab-r1")
+				cfg.LabDir = t.TempDir()
+
+				n := new(crbfs)
+				if err := n.Init(cfg); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := n.PreDeploy(context.Background(), &clabnodes.PreDeployParams{}); err != nil {
+					t.Fatalf("PreDeploy: %v", err)
+				}
+			}
+
+			if tc.checkErr == nil {
+				if diff := cmp.Diff(all, checked); diff != "" {
+					t.Errorf("checked modules (-want +got):\n%s", diff)
+				}
+			}
+
+			got := out.String()
+			if len(tc.want) == 0 && strings.Contains(got, "WARN") {
+				t.Errorf("unexpected warning: %s", got)
+			}
+
+			for _, w := range tc.want {
+				if strings.Count(got, w) != 1 {
+					t.Errorf("want %q once in the log, got:\n%s", w, got)
+				}
 			}
 		})
 	}
