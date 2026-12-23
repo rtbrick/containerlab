@@ -1,13 +1,15 @@
 *** Comments ***
-Fork-only, like 01-crbfs.robot: containerlab save writes the running config
+Like 01-crbfs.robot, skipped without the image:
+containerlab save writes the running config
 as the startup config, the next deploy boots from it, reconfigure resets it.
 
 
 *** Settings ***
 Library             OperatingSystem
 Resource            ../common.robot
+Resource            crbfs.resource
 
-Suite Setup         Clab Command    deploy -t ${topology}
+Suite Setup         Run Keywords    Skip Without Image    AND    Clab Command    deploy -t ${topology}
 Suite Teardown      Cleanup
 
 
@@ -25,12 +27,12 @@ Nodes report healthy
     Wait Until Healthy
 
 Save writes the running config to the lab directory
-    RBFS Configure    r1    set interface hostif-0/0/0 description changed-by-hand
+    RBFS Configure    r1    set interface hostif-0/0/1 description changed-by-hand
     Clab Command    save -t ${topology} --copy ${copy-dir}
     ${file} =    Get File    ${lab-dir}/r1/config/startup.cfg
-    Should Contain    ${file}    set interface hostif-0/0/0 description changed-by-hand
+    Should Contain    ${file}    set interface hostif-0/0/1 description changed-by-hand
     Should Not Contain    ${file}    from-topology
-    Should Contain    ${file}    set interface hostif-0/0/0 host-if hostif-0-0-0
+    Should Contain    ${file}    set interface hostif-0/0/1 host-if eth1
     Should End With    ${file}    \ncommit\n
     ${file} =    Get File    ${lab-dir}/r2/config/startup.cfg
     Should Contain    ${file}    set system host element-name clab-${lab-name}-r2

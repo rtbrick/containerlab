@@ -4,8 +4,6 @@ name: crbfs-other
 topology:
   kinds:
     crbfs:
-      # The kind needs an image of rtbrick-container DO-3313 or later
-      # (startup config in /var/config/clab/, reload, error check).
       image: ${CRBFS_IMAGE:=artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest}
   nodes:
     r1:

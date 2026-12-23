@@ -3,8 +3,6 @@ name: crbfs-reload
 topology:
   kinds:
     crbfs:
-      # The kind needs an image of rtbrick-container DO-3313 or later
-      # (startup config in /var/config/clab/, reload, error check).
       image: ${CRBFS_IMAGE:=artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest}
   nodes:
     r1:
@@ -15,4 +13,4 @@ topology:
       startup-config: 05-r2.partial.cfg
 
   links:
-    - endpoints: ["r1:hostif-0/0/0", "r2:hostif-0/0/0"]
+    - endpoints: ["r1:eth1", "r2:eth1"]

@@ -10,13 +10,16 @@ kind_display_name: RtBrick cRBFS
 
 ## Getting -{{ kind_display_name }}- image
 
-If the node has no `image` configured, the kind uses `artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest`. This image is only available in the RtBrick network.
-
-Containerlab does not update an image that is already on the host. To get the latest one, pull it:
+If the node has no `image` configured, the kind uses `artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest`. The registry needs a login, so log in and pull the image before the first deployment:
 
 ```bash
+docker login artifacts.rtbrick.com
 docker pull artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest
 ```
+
+To get an account, contact [RtBrick](https://www.rtbrick.com).
+
+Containerlab does not update an image that is already on the host. To get the latest one, run the `docker pull` command again.
 
 ## Host requirements
 
@@ -43,8 +46,17 @@ The CLI starts in operation mode. To change the configuration, switch to config 
 
 ```
 switch-mode config
-set interface hostif-0/0/0 description uplink
+set interface hostif-0/0/1 description uplink
 commit
+```
+
+The containerlab VS Code extension may log in as `admin`, which does not exist on the node. Set the user in the VS Code settings (JSON):
+
+```json
+"containerlab.node.sshUserMapping": {
+  "rtbrick_crbfs": "supervisor",
+  "crbfs": "supervisor"
+}
 ```
 
 ///
@@ -85,16 +97,21 @@ The variable `RBFS_PASSWORD` in the node's `env` takes precedence. The username 
 
 ## Interface naming
 
-Links use the RBFS names of the data ports:
-
 * `eth0` - management interface connected to the containerlab management network
-* `hostif-X/Y/Z` - data ports, for example `hostif-0/0/0`
+* `eth1` and up - data ports
 
-The Linux interface in the container is named `hostif-X-Y-Z`, for example `hostif-0-0-0`. This form is accepted in the topology file as well. Any other name fails the deployment.
+RBFS has its own names for the ports: `ethN` is `hostif-0/0/N` in the RBFS CLI and in the configuration.
+
+| Topology file and Linux | RBFS           |
+| ----------------------- | -------------- |
+| `eth1`                  | `hostif-0/0/1` |
+| `eth2`                  | `hostif-0/0/2` |
+
+Any other name in the topology file fails the deployment.
 
 ```yaml
   links:
-    - endpoints: ["rbfs1:hostif-0/0/0", "rbfs2:hostif-0/0/0"]
+    - endpoints: ["rbfs1:eth1", "rbfs2:eth1"]
 ```
 
 ## Features and options
@@ -103,7 +120,7 @@ The Linux interface in the container is named `hostif-X-Y-Z`, for example `hosti
 
 Without a startup configuration, a node starts with every linked port ready to use, so only addresses and protocols are left to configure. The default configuration:
 
-* creates an interface for each linked port and binds it to its Linux interface (`host-if`);
+* creates the interface `hostif-0/0/N` for each linked port `ethN` and binds it to that Linux interface (`host-if`);
 * sets the element name to the container name;
 * enables the web GUI;
 * enables `load-last-config`, so that committed changes are kept when the node is restarted with `containerlab restart`.
@@ -130,13 +147,13 @@ topology:
 ```
 
 ```
-set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24
+set interface hostif-0/0/1 unit 0 address ipv4 192.0.2.1/24
 ```
 
 A full configuration also has to contain the `host-if` line of each port, otherwise the port is not usable:
 
 ```
-set interface hostif-0/0/0 host-if hostif-0-0-0
+set interface hostif-0/0/1 host-if eth1
 ```
 
 Both kinds of files can contain [templates](../nodes.md#startup-config), for example `{{ .ShortName }}` for the node name.

@@ -10,7 +10,7 @@
 
 ## Description
 
-The lab consists of two cRBFS nodes, connected through their port `hostif-0/0/0`.
+The lab consists of two cRBFS nodes, connected through their port `eth1`, which is `hostif-0/0/1` in RBFS.
 
 -{{ clab_topology(file="lab-examples/crbfs01/crbfs01.clab.yml", title="Two cRBFS nodes connected back to back", height=240) }}-
 

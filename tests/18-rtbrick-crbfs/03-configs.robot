@@ -1,13 +1,15 @@
 *** Comments ***
-Fork-only, like 01-crbfs.robot: user startup configs, partial and full,
+Like 01-crbfs.robot, skipped without the image:
+user startup configs, partial and full,
 templated, and broken.
 
 
 *** Settings ***
 Library             OperatingSystem
 Resource            ../common.robot
+Resource            crbfs.resource
 
-Suite Setup         Clab Command    deploy -t ${topology}
+Suite Setup         Run Keywords    Skip Without Image    AND    Clab Command    deploy -t ${topology}
 Suite Teardown      Clab Command    destroy -t ${topology} --cleanup
 
 
@@ -28,8 +30,8 @@ Nodes with a valid config report healthy
 Partial config is added to the default config
     ${config} =    RBFS CLI    r1    show config set
     Should Contain    ${config}    set system load-last-config true
-    Should Contain    ${config}    set interface hostif-0/0/0 host-if hostif-0-0-0
-    Should Contain    ${config}    set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24
+    Should Contain    ${config}    set interface hostif-0/0/1 host-if eth1
+    Should Contain    ${config}    set interface hostif-0/0/1 unit 0 address ipv4 192.0.2.1/24
     # A partial is copied as is, its own commit line too (r2's has one); the
     # image drops commit lines and commits once, at the end.
     ${file} =    Get File    ${lab-dir}/r2/config/startup.cfg
@@ -37,7 +39,7 @@ Partial config is added to the default config
 
 Templates in a startup config are rendered
     ${config} =    RBFS CLI    r1    show config set
-    Should Contain    ${config}    set interface hostif-0/0/0 description to-r2-from-r1
+    Should Contain    ${config}    set interface hostif-0/0/1 description to-r2-from-r1
 
 Nodes with partial configs ping each other
     FOR    ${address}    IN    192.0.2.2    2001:db8::2
@@ -54,7 +56,7 @@ Full config replaces the default config
 
 Broken config commits nothing and the node turns unhealthy
     # Needs the image's error check that works with HOST_OS_HOSTNAME in the CLI
-    # prompt (rtbrick-container DO-3313); older images commit up to the bad line.
+    # prompt; older images commit up to the bad line.
     Wait Until Keyword Succeeds    120s    5s    Startup Config Failed    r4
     ${config} =    RBFS CLI    r4    show config set
     Should Not Contain    ${config}    element-name

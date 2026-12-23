@@ -1,5 +1,6 @@
 *** Comments ***
-Fork-only, like 01-crbfs.robot: the image's reload applies an edited startup
+Like 01-crbfs.robot, skipped without the image:
+the image's reload applies an edited startup
 config to a running node, without a reboot. Needs an image with
 `clab-startup-config.sh --reload`; set CRBFS_IMAGE to use another image.
 
@@ -7,8 +8,9 @@ config to a running node, without a reboot. Needs an image with
 *** Settings ***
 Library             OperatingSystem
 Resource            ../common.robot
+Resource            crbfs.resource
 
-Suite Setup         Clab Command    deploy -t ${topology}
+Suite Setup         Run Keywords    Skip Without Image    AND    Clab Command    deploy -t ${topology}
 Suite Teardown      Clab Command    destroy -t ${topology} --cleanup
 
 
@@ -40,11 +42,11 @@ Reload applies the edited startup config without a reboot
     Ping Succeeds    r1    192.0.2.2
 
 Reload removes lines removed from the file
-    Edit Startup Config    r1    set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24    ${EMPTY}
+    Edit Startup Config    r1    set interface hostif-0/0/1 unit 0 address ipv4 192.0.2.1/24    ${EMPTY}
     Clab Command    exec -t ${topology} --label clab-node-name=r1 --cmd 'clab-startup-config.sh --reload'
     ${config} =    RBFS CLI    r1    show config set
     Should Not Contain    ${config}    192.0.2.1/24
-    Should Contain    ${config}    set interface hostif-0/0/0 host-if hostif-0-0-0
+    Should Contain    ${config}    set interface hostif-0/0/1 host-if eth1
 
 A reload of a broken file leaves the running config untouched
     ${before} =    RBFS CLI    r1    show config set

@@ -11,4 +11,4 @@ topology:
       startup-config: rbfs2.partial.cfg
 
   links:
-    - endpoints: ["rbfs1:hostif-0/0/0", "rbfs2:hostif-0/0/0"]
+    - endpoints: ["rbfs1:eth1", "rbfs2:eth1"]

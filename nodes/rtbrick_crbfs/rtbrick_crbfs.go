@@ -59,7 +59,7 @@ const (
 	maxHostnameLen = 64
 
 	generateable     = true
-	generateIfFormat = "hostif-0-0-%d"
+	generateIfFormat = "eth%d"
 )
 
 var (
@@ -81,10 +81,9 @@ var (
 	// and ctrld share one key; without it, each node generates its own.
 	hostAuthDir = authDir
 
-	// rbfsIfaceRe matches a data port as RBFS names it, an alias of the
-	// Linux interface; linuxIfaceRe the Linux interface.
-	rbfsIfaceRe  = regexp.MustCompile(`^hostif-\d+/\d+/\d+$`)
-	linuxIfaceRe = regexp.MustCompile(`^hostif-\d+-\d+-\d+$`)
+	// ifaceRe matches a data port. RBFS names ports hostif-X/Y/Z only: ethN is
+	// hostif-0/0/N there.
+	ifaceRe = regexp.MustCompile(`^eth[1-9]\d*$`)
 )
 
 // Register registers the node in the NodeRegistry.
@@ -104,7 +103,6 @@ type crbfs struct {
 func (n *crbfs) Init(cfg *clabtypes.NodeConfig, opts ...clabnodes.NodeOption) error {
 	n.DefaultNode = *clabnodes.NewDefaultNode(n)
 	n.Cfg = cfg
-	n.InterfaceRegexp = rbfsIfaceRe
 
 	n.Cfg.ResStartupConfig = path.Join(n.Cfg.LabDir, configDirName, configFile)
 	n.Cfg.Binds = append(n.Cfg.Binds, path.Dir(n.Cfg.ResStartupConfig)+":"+configDir+":ro")
@@ -247,31 +245,25 @@ func (n *crbfs) startupConfig() (string, error) {
 type cfgData struct {
 	// ElementName is the container name.
 	ElementName string
-	// Ports are the node's linked ports, in numeric order.
-	Ports []cfgPort
+	// Ports are the numbers of the node's linked ports, in order: port N is
+	// ethN in Linux and hostif-0/0/N in RBFS.
+	Ports []int
 	// Partial is the user's partial config, empty or ending with a newline.
 	Partial string
-}
-
-// cfgPort is a linked port, by its RBFS and its Linux name.
-type cfgPort struct {
-	RBFS  string
-	Linux string
 }
 
 // defaultConfig renders cfgTemplate for the node, with partial before the
 // commit.
 func (n *crbfs) defaultConfig(partial string) (string, error) {
-	linux := make([]string, 0, len(n.Endpoints))
-	for _, e := range n.Endpoints {
-		linux = append(linux, e.GetIfaceName())
-	}
-	slices.SortFunc(linux, comparePorts)
-
 	data := cfgData{ElementName: n.Cfg.LongName, Partial: partial}
-	for _, l := range linux {
-		data.Ports = append(data.Ports, cfgPort{RBFS: rbfsName(l), Linux: l})
+	for _, e := range n.Endpoints {
+		port, err := strconv.Atoi(strings.TrimPrefix(e.GetIfaceName(), "eth"))
+		if err != nil {
+			return "", fmt.Errorf("port number of interface %q: %w", e.GetIfaceName(), err)
+		}
+		data.Ports = append(data.Ports, port)
 	}
+	slices.Sort(data.Ports)
 
 	var b strings.Builder
 	if err := cfgTemplate.Execute(&b, data); err != nil {
@@ -281,39 +273,13 @@ func (n *crbfs) defaultConfig(partial string) (string, error) {
 	return b.String(), nil
 }
 
-// rbfsName turns a Linux data port, hostif-X-Y-Z, into its RBFS name.
-func rbfsName(linux string) string {
-	return "hostif-" + strings.ReplaceAll(strings.TrimPrefix(linux, "hostif-"), "-", "/")
-}
-
-// comparePorts orders Linux data ports by their numbers.
-func comparePorts(a, b string) int {
-	pa := strings.Split(strings.TrimPrefix(a, "hostif-"), "-")
-	pb := strings.Split(strings.TrimPrefix(b, "hostif-"), "-")
-	for i := range min(len(pa), len(pb)) {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
-		if x != y {
-			return x - y
-		}
-	}
-
-	return len(pa) - len(pb)
-}
-
-// GetMappedInterfaceName maps a data port as RBFS names it, hostif-X/Y/Z, to
-// its Linux interface, hostif-X-Y-Z.
-func (*crbfs) GetMappedInterfaceName(ifName string) (string, error) {
-	return strings.ReplaceAll(ifName, "/", "-"), nil
-}
-
-// CheckInterfaceName allows only data ports, in either form; the topology's
-// RBFS names are mapped by now.
+// CheckInterfaceName allows only data ports, eth1 and up; eth0 is the
+// management interface.
 func (n *crbfs) CheckInterfaceName() error {
 	for _, e := range n.Endpoints {
-		if !linuxIfaceRe.MatchString(e.GetIfaceName()) {
+		if !ifaceRe.MatchString(e.GetIfaceName()) {
 			return fmt.Errorf("%s: interface name %q is not a cRBFS data port, "+
-				"expected hostif-X/Y/Z or hostif-X-Y-Z", n.Cfg.ShortName, e.GetIfaceName())
+				"expected ethN with N of 1 or more", n.Cfg.ShortName, e.GetIfaceName())
 		}
 	}
 

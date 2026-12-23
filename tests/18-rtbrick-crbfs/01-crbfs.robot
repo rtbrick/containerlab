@@ -1,14 +1,15 @@
 *** Comments ***
-Fork-only: deploys the cRBFS image, which needs a login on the RtBrick
-registry, so it is not part of the upstream suite.
+Run by hand: the cRBFS image needs a login on artifacts.rtbrick.com, so CI
+does not run these suites. They are skipped when the image is not on the host.
 
 
 *** Settings ***
 Library             OperatingSystem
 Library             String
 Resource            ../common.robot
+Resource            crbfs.resource
 
-Suite Setup         Clab Command    deploy -t ${topology}
+Suite Setup         Run Keywords    Skip Without Image    AND    Clab Command    deploy -t ${topology}
 Suite Teardown      Run Keywords
 ...                     Clab Command    destroy -t ${topology} --cleanup
 ...                     AND    Clab Command    destroy -t ${other-topology} --cleanup

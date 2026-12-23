@@ -258,35 +258,26 @@ func linked(t *testing.T, names ...string) (*crbfs, error) {
 
 func TestInterfaces(t *testing.T) {
 	tests := map[string]struct {
-		names       []string
-		wantNames   []string
-		wantAliases []string
-		wantErr     string
+		names   []string
+		wantErr string
 	}{
-		"RBFS names map to Linux names": {
-			names:       []string{"hostif-0/0/0", "hostif-0/1/12"},
-			wantNames:   []string{"hostif-0-0-0", "hostif-0-1-12"},
-			wantAliases: []string{"hostif-0/0/0", "hostif-0/1/12"},
-		},
-		"Linux names are kept": {
-			names:       []string{"hostif-0-0-1"},
-			wantNames:   []string{"hostif-0-0-1"},
-			wantAliases: []string{""},
-		},
-		"other names are rejected": {
-			names:   []string{"eth1"},
-			wantErr: `"eth1"`,
+		"data ports are kept": {
+			names: []string{"eth1", "eth12"},
 		},
 		"eth0 is rejected": {
 			names:   []string{"eth0"},
-			wantErr: "hostif-X/Y/Z",
+			wantErr: `"eth0"`,
 		},
-		"incomplete names are rejected": {
-			names:   []string{"hostif-0/0"},
-			wantErr: "hostif-X-Y-Z",
+		"RBFS names are rejected": {
+			names:   []string{"hostif-0/0/1"},
+			wantErr: "expected ethN",
 		},
-		"the same port in both forms is rejected": {
-			names:   []string{"hostif-0/0/0", "hostif-0-0-0"},
+		"names with a leading zero are rejected": {
+			names:   []string{"eth01"},
+			wantErr: `"eth01"`,
+		},
+		"the same port twice is rejected": {
+			names:   []string{"eth1", "eth1"},
 			wantErr: "overlapping",
 		},
 	}
@@ -305,16 +296,12 @@ func TestInterfaces(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			var names, aliases []string
+			var names []string
 			for _, ep := range n.Endpoints {
 				names = append(names, ep.GetIfaceName())
-				aliases = append(aliases, ep.GetIfaceAlias())
 			}
-			if d := cmp.Diff(tt.wantNames, names); d != "" {
+			if d := cmp.Diff(tt.names, names); d != "" {
 				t.Errorf("names (-want +got):\n%s", d)
-			}
-			if d := cmp.Diff(tt.wantAliases, aliases); d != "" {
-				t.Errorf("aliases (-want +got):\n%s", d)
 			}
 		})
 	}
@@ -334,18 +321,16 @@ func TestDefaultStartupConfig(t *testing.T) {
 			want: header + "commit\n",
 		},
 		"ports in numeric order, in RBFS names with their Linux interface": {
-			names: []string{"hostif-0/0/10", "hostif-0-0-2", "hostif-0/1/0"},
+			names: []string{"eth10", "eth2"},
 			want: header +
 				"set interface hostif-0/0/2\n" +
-				"set interface hostif-0/0/2 host-if hostif-0-0-2\n" +
+				"set interface hostif-0/0/2 host-if eth2\n" +
 				"set interface hostif-0/0/10\n" +
-				"set interface hostif-0/0/10 host-if hostif-0-0-10\n" +
-				"set interface hostif-0/1/0\n" +
-				"set interface hostif-0/1/0 host-if hostif-0-1-0\n" +
+				"set interface hostif-0/0/10 host-if eth10\n" +
 				"commit\n",
 		},
 		"suppressed": {
-			names:    []string{"hostif-0/0/0"},
+			names:    []string{"eth1"},
 			suppress: true,
 		},
 	}
@@ -386,9 +371,9 @@ func TestUserStartupConfig(t *testing.T) {
 	defaults := "set system load-last-config true\n" +
 		"set system host element-name clab-lab-r1\n" +
 		"set system web-gui admin-state enable\n" +
-		"set interface hostif-0/0/0\n" +
-		"set interface hostif-0/0/0 host-if hostif-0-0-0\n"
-	address := "set interface hostif-0/0/0 unit 0 address ipv4 192.0.2.1/24"
+		"set interface hostif-0/0/1\n" +
+		"set interface hostif-0/0/1 host-if eth1\n"
+	address := "set interface hostif-0/0/1 unit 0 address ipv4 192.0.2.1/24"
 
 	tests := map[string]struct {
 		file     string
@@ -415,8 +400,8 @@ func TestUserStartupConfig(t *testing.T) {
 		},
 		"templates and topology variables are rendered": {
 			file:    "r1.partial.cfg",
-			content: "set interface hostif-0/0/0 description {{ .ShortName }}\n",
-			want:    defaults + "set interface hostif-0/0/0 description r1\ncommit\n",
+			content: "set interface hostif-0/0/1 description {{ .ShortName }}\n",
+			want:    defaults + "set interface hostif-0/0/1 description r1\ncommit\n",
 		},
 		"existing config in the lab directory is kept": {
 			file:     "r1.cfg",
@@ -435,7 +420,7 @@ func TestUserStartupConfig(t *testing.T) {
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			n, err := linked(t, "hostif-0/0/0")
+			n, err := linked(t, "eth1")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -479,7 +464,7 @@ func TestSaveConfig(t *testing.T) {
 	running := "## Last commit : 2026-12-22T14:15:54+0000 by supervisor\r\n" +
 		"set system \r\n" +
 		"set system load-last-config true\r\n" +
-		"set interface hostif-0/0/0 description saved\r\n"
+		"set interface hostif-0/0/1 description saved\r\n"
 	old := "set system host element-name old\ncommit\n"
 
 	tests := map[string]struct {
@@ -492,7 +477,7 @@ func TestSaveConfig(t *testing.T) {
 			stdout: running,
 			want: "set system\n" +
 				"set system load-last-config true\n" +
-				"set interface hostif-0/0/0 description saved\n" +
+				"set interface hostif-0/0/1 description saved\n" +
 				"commit\n",
 		},
 		"a failing CLI keeps the saved file": {
