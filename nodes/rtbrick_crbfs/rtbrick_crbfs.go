@@ -32,7 +32,7 @@ var kindNames = []string{"rtbrick_crbfs", "crbfs"}
 
 const (
 	// DefaultImage is used if the node has no image configured.
-	DefaultImage = "dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development"
+	DefaultImage = "artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest"
 
 	// envHostOSHostname is the lab host's name. With the container's hostname
 	// it seeds the node's platform identity, which the data-port MACs derive

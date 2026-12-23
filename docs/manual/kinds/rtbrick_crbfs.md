@@ -10,12 +10,12 @@ kind_display_name: RtBrick cRBFS
 
 ## Getting -{{ kind_display_name }}- image
 
-If the node has no `image` configured, the kind uses `dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development`. This development image is only available in the RtBrick network.
+If the node has no `image` configured, the kind uses `artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest`. This image is only available in the RtBrick network.
 
 Containerlab does not update an image that is already on the host. To get the latest one, pull it:
 
 ```bash
-docker pull dkr.rtbrick.net:5000/rbfs-r2cp-virtual-containerlab:development
+docker pull artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest
 ```
 
 ## Host requirements
