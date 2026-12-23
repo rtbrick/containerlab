@@ -10,14 +10,12 @@ kind_display_name: RtBrick cRBFS
 
 ## Getting -{{ kind_display_name }}- image
 
-If the node has no `image` configured, the kind uses `artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest`. The registry needs a login, so log in and pull the image before the first deployment:
+If the node has no `image` configured, the kind uses `artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest`. The registry needs a login. Sign up at [artifacts.rtbrick.com](https://artifacts.rtbrick.com/gui/home), then log in and pull the image before the first deployment:
 
 ```bash
 docker login artifacts.rtbrick.com
 docker pull artifacts.rtbrick.com/rtbrick-containerlabs/crbfs:latest
 ```
-
-To get an account, contact [RtBrick](https://www.rtbrick.com).
 
 Containerlab does not update an image that is already on the host. To get the latest one, run the `docker pull` command again.
 
