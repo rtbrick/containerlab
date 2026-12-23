@@ -8,6 +8,7 @@ package rtbrick_crbfs
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"path"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"text/template"
 
 	"github.com/charmbracelet/log"
 
@@ -61,6 +63,12 @@ const (
 )
 
 var (
+	// cfgTemplate is the default config, see the file. Its output is
+	// rendered once more by GenerateConfig, as the user's partial is in it.
+	//go:embed rtbrick_crbfs.cfg.tmpl
+	cfgTemplateText string
+	cfgTemplate     = template.Must(template.New("rtbrick_crbfs.cfg.tmpl").Parse(cfgTemplateText))
+
 	defaultCredentials = clabnodes.NewCredentials(cliUser, "supervisor")
 
 	// defaultTmpfs are the tmpfs mounts systemd in the image expects.
@@ -210,57 +218,67 @@ func (n *crbfs) SaveConfig(ctx context.Context) (*clabnodes.SaveConfigResult, er
 	return &clabnodes.SaveConfigResult{ConfigPath: n.Cfg.ResStartupConfig}, nil
 }
 
-// startupConfig is the default config, the default config with the user's
-// partial config before its final commit, or the user's full config. The
+// startupConfig is the user's full config as is, or else the default config
+// with the user's partial config, if any, before its final commit. The
 // partial is copied as is: the image drops commit lines and commits once, at
 // the end.
 func (n *crbfs) startupConfig() (string, error) {
-	defaults := n.defaultConfig()
-	if n.Cfg.StartupConfig == "" {
-		return defaults + "commit\n", nil
+	var partial string
+	if n.Cfg.StartupConfig != "" {
+		user, err := os.ReadFile(n.Cfg.StartupConfig)
+		if err != nil {
+			return "", err
+		}
+		if !clabutils.IsPartialConfigFile(n.Cfg.StartupConfig) {
+			return string(user), nil
+		}
+
+		partial = string(user)
+		// Without it, the last line would run into the commit.
+		if partial != "" && !strings.HasSuffix(partial, "\n") {
+			partial += "\n"
+		}
 	}
 
-	user, err := os.ReadFile(n.Cfg.StartupConfig)
-	if err != nil {
-		return "", err
-	}
-	if !clabutils.IsPartialConfigFile(n.Cfg.StartupConfig) {
-		return string(user), nil
-	}
-
-	partial := string(user)
-	// Without it, the last line would run into the commit.
-	if partial != "" && !strings.HasSuffix(partial, "\n") {
-		partial += "\n"
-	}
-
-	return defaults + partial + "commit\n", nil
+	return n.defaultConfig(partial)
 }
 
-// defaultConfig makes the node's linked ports usable: each gets its Linux
-// interface as host-if. It keeps CLI changes across container restarts, names
-// the element after the container, as ctrld tells nodes apart by it, and
-// enables the web GUI. It ends without commit.
-func (n *crbfs) defaultConfig() string {
-	var b strings.Builder
+// cfgData is what cfgTemplate renders.
+type cfgData struct {
+	// ElementName is the container name.
+	ElementName string
+	// Ports are the node's linked ports, in numeric order.
+	Ports []cfgPort
+	// Partial is the user's partial config, empty or ending with a newline.
+	Partial string
+}
 
-	b.WriteString("set system load-last-config true\n")
-	fmt.Fprintf(&b, "set system host element-name %s\n", n.Cfg.LongName)
-	b.WriteString("set system web-gui admin-state enable\n")
+// cfgPort is a linked port, by its RBFS and its Linux name.
+type cfgPort struct {
+	RBFS  string
+	Linux string
+}
 
-	ports := make([]string, 0, len(n.Endpoints))
+// defaultConfig renders cfgTemplate for the node, with partial before the
+// commit.
+func (n *crbfs) defaultConfig(partial string) (string, error) {
+	linux := make([]string, 0, len(n.Endpoints))
 	for _, e := range n.Endpoints {
-		ports = append(ports, e.GetIfaceName())
+		linux = append(linux, e.GetIfaceName())
 	}
-	slices.SortFunc(ports, comparePorts)
+	slices.SortFunc(linux, comparePorts)
 
-	for _, linux := range ports {
-		rbfs := rbfsName(linux)
-		fmt.Fprintf(&b, "set interface %s\n", rbfs)
-		fmt.Fprintf(&b, "set interface %s host-if %s\n", rbfs, linux)
+	data := cfgData{ElementName: n.Cfg.LongName, Partial: partial}
+	for _, l := range linux {
+		data.Ports = append(data.Ports, cfgPort{RBFS: rbfsName(l), Linux: l})
 	}
 
-	return b.String()
+	var b strings.Builder
+	if err := cfgTemplate.Execute(&b, data); err != nil {
+		return "", fmt.Errorf("rendering the default config: %w", err)
+	}
+
+	return b.String(), nil
 }
 
 // rbfsName turns a Linux data port, hostif-X-Y-Z, into its RBFS name.

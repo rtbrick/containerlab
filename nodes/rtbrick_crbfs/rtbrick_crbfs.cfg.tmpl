@@ -1,0 +1,18 @@
+{{- /*
+The node's startup config without a full config of the user's: RBFS CLI set
+lines, committed once at the end.
+- load-last-config keeps CLI changes across container restarts;
+- the element is named after the container, ctrld tells nodes apart by it;
+- each linked port gets its Linux interface as host-if, or it stays down;
+- a partial config of the user's goes before the commit.
+The result is rendered once more as a template, with the partial in it.
+*/ -}}
+set system load-last-config true
+set system host element-name {{ .ElementName }}
+set system web-gui admin-state enable
+{{ range .Ports -}}
+set interface {{ .RBFS }}
+set interface {{ .RBFS }} host-if {{ .Linux }}
+{{ end -}}
+{{ .Partial -}}
+commit

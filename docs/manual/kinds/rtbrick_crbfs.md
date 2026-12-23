@@ -108,6 +108,8 @@ Without a startup configuration, a node starts with every linked port ready to u
 * enables the web GUI;
 * enables `load-last-config`, so that committed changes are kept when the node is restarted with `containerlab restart`.
 
+It is rendered from [this template](https://github.com/srl-labs/containerlab/blob/main/nodes/rtbrick_crbfs/rtbrick_crbfs.cfg.tmpl).
+
 ### Startup configuration
 
 The [`startup-config`](../nodes.md#startup-config) property sets the path to a file with RBFS CLI `set` commands. The file name decides how it is used:
