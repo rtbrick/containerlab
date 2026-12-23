@@ -640,15 +640,11 @@ func SetNameMACAndUpInterface(
 			if err != nil {
 				return err
 			}
-			// Set a sanitized altname for ease of access. '/', and ' ' are changed to '-'.
-			// An alias that sanitizes to the interface's name, or to the altname set for a
-			// name too long for Linux, needs none: the kernel refuses the duplicate.
+			// Set a sanitized altname for ease of access. '/', and ' ' are changed to '-'
 			sanitizedIfaceName := clabutils.SanitizeInterfaceName(endpt.GetIfaceAlias())
-			if sanitizedIfaceName != clabutils.SanitizeInterfaceName(endpt.GetIfaceName()) {
-				err = netlink.LinkAddAltName(l, sanitizedIfaceName)
-				if err != nil {
-					return err
-				}
+			err = netlink.LinkAddAltName(l, sanitizedIfaceName)
+			if err != nil {
+				return err
 			}
 		}
 
